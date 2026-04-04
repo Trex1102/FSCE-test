@@ -1,0 +1,8 @@
+_BASE_: "../pcb_fma_enhanced_neg/split3/5shot.yaml"
+DATASETS:
+  TRAIN: ("voc_2007_trainval_all3_5shot",)
+MODEL:
+  WEIGHTS: "checkpoints/voc/fsce_r101_bs8/split3/fsce-official/5shot_seed0/model_final.pth"
+TEST:
+  PCB_MODELPATH: "pretrain_weights/ImageNetPretrained/torchvision/resnet101-5d3b4d8f.pth"
+OUTPUT_DIR: "checkpoints/voc/fsce_r101_bs8/split3/novelMethods/pcb_fma_enhanced_neg/fsce-official/5shot_seed0"

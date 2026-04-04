@@ -1031,7 +1031,7 @@ class ContrastiveROIHeads(StandardROIHeads):
         box_features_contrast = self.encoder(box_features)
         del box_features
 
-        if self.weight_decay:
+        if self.weight_decay and self.training:
             storage = get_event_storage()
             if int(storage.iter) in self.decay_steps:
                 self.contrast_loss_weight *= self.decay_rate
@@ -1106,7 +1106,7 @@ class ContrastiveROIHeadsWithStorage(StandardROIHeads):
                 idx = (iou >= self.storage_threshold).long()
                 self._dequeue_and_enqueue(box_features_contrast, label, idx)
 
-        if self.weight_decay:
+        if self.weight_decay and self.training:
             storage = get_event_storage()
             if int(storage.iter) in self.decay_steps:
                 self.contrast_loss_weight *= self.decay_rate
@@ -1196,7 +1196,7 @@ class ContrastiveROIHeadsWithPrototype(StandardROIHeads):
         box_features_normalized = F.normalize(box_features)
         del box_features
 
-        if self.weight_decay:
+        if self.weight_decay and self.training:
             storage = get_event_storage()
             if int(storage.iter) in self.decay_steps:
                 self.contrast_loss_weight *= self.decay_rate
@@ -1281,7 +1281,7 @@ class ContrastiveROIHeadsPrototypeWithMLP(ContrastiveROIHeadsWithPrototype):
         else:
             proto_features_enc = self.encoder(self.prototype)
 
-        if self.weight_decay:
+        if self.weight_decay and self.training:
             storage = get_event_storage()
             if int(storage.iter) in self.decay_steps:
                 self.contrast_loss_weight *= self.decay_rate

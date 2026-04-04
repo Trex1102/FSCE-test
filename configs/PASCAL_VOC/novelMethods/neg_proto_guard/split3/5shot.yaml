@@ -1,0 +1,17 @@
+_BASE_: "../../../split3/5shot_CL_IoU.yml"
+TEST:
+  PCB_ENABLE: True
+  PCB_MODELPATH: "pretrain_weights/ImageNetPretrained/torchvision/resnet101-5d3b4d8f.pth"
+NOVEL_METHODS:
+  ENABLE: True
+  METHOD: "neg_proto_guard"
+  NEG_PROTO_GUARD:
+    ENABLE: True
+    MARGIN: 0.05
+    SUPPRESSION_FACTOR: 0.3
+    MAX_BASE_SAMPLES_PER_CLASS: 20
+    FM_MODEL_NAME: "dinov2_vitb14"
+    FM_MODEL_PATH: ""
+    FM_FEAT_DIM: 768
+    ROI_SIZE: 224
+    BATCH_SIZE: 32

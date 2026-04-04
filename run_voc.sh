@@ -122,7 +122,7 @@ case "${SPLIT_ID}" in
     *) die "Split must be 1, 2, or 3" ;;
 esac
 
-SETTING=${SETTING:-fsod}
+SETTING=${SETTING:-fsce_official}
 case "${SETTING}" in
     fsod)
         FEWSHOT_PREFIX=novel
@@ -130,6 +130,8 @@ case "${SETTING}" in
         NUM_CLASSES=5
         SURGERY_METHOD=remove
         RUN_SUBDIR=fsrw-like
+        FT_IMS_PER_BATCH=${FT_IMS_PER_BATCH:-8}
+        SCHEDULE_MODE=fsrw
         ;;
     gfsod)
         FEWSHOT_PREFIX=all
@@ -137,15 +139,26 @@ case "${SETTING}" in
         NUM_CLASSES=20
         SURGERY_METHOD=randinit
         RUN_SUBDIR=tfa-like
+        FT_IMS_PER_BATCH=${FT_IMS_PER_BATCH:-8}
+        SCHEDULE_MODE=doubled
+        ;;
+    fsce_official|paper)
+        FEWSHOT_PREFIX=all
+        TEST_DATASET="voc_2007_test_all${SPLIT_ID}"
+        NUM_CLASSES=20
+        SURGERY_METHOD=randinit
+        RUN_SUBDIR=fsce-official
+        FT_IMS_PER_BATCH=${FT_IMS_PER_BATCH:-16}
+        SCHEDULE_MODE=official
         ;;
     *)
-        die "SETTING must be fsod or gfsod"
+        die "SETTING must be fsod, gfsod, or fsce_official"
         ;;
 esac
 
 NUM_GPUS=${NUM_GPUS:-1}
 EXP_NAME=${EXP_NAME:-fsce_r101_bs8}
-SHOTS=${SHOTS:-"1 2 3 5 10"}
+SHOTS=${SHOTS:-"10"}
 SEEDS=${SEEDS:-"0"}
 SKIP_BASE=${SKIP_BASE:-1}
 SKIP_DONE=${SKIP_DONE:-1}
@@ -211,9 +224,16 @@ for SHOT in ${SHOTS}; do
 
     [[ -f "${TEMPLATE}" ]] || die "Missing template config ${TEMPLATE}"
 
-    if [[ "${SETTING}" == "fsod" ]]; then
+    if [[ "${SCHEDULE_MODE}" == "fsrw" ]]; then
         IFS='|' read -r FT_LR FT_STEPS FT_MAX FT_WARMUP FT_CKPT FT_EVAL \
             <<< "$(get_fsrw_schedule "${SHOT}")"
+    elif [[ "${SCHEDULE_MODE}" == "official" ]]; then
+        FT_LR="${ORIG_LR}"
+        FT_STEPS="${ORIG_STEPS}"
+        FT_MAX="${ORIG_MAX}"
+        FT_WARMUP="${ORIG_WARMUP}"
+        FT_CKPT="${ORIG_CKPT}"
+        FT_EVAL="0"
     else
         FT_LR=$(scale_lr "${ORIG_LR}")
         FT_MAX=$(double_int "${ORIG_MAX}")
@@ -237,6 +257,7 @@ PY
         fi
 
         OUTPUT_DIR="${INIT_DIR}/${RUN_SUBDIR}/${SHOT}shot_seed${SEED}"
+        MODEL_FINAL="${OUTPUT_DIR}/model_final.pth"
         RESULT_FILE="${OUTPUT_DIR}/inference/res_final.json"
 
         if [[ "${SKIP_DONE}" == "1" && -f "${RESULT_FILE}" ]]; then
@@ -249,7 +270,7 @@ PY
             MODEL.ROI_HEADS.NUM_CLASSES "${NUM_CLASSES}"
             DATASETS.TRAIN "(\"${DATASET_NAME}\",)"
             DATASETS.TEST "(\"${TEST_DATASET}\",)"
-            SOLVER.IMS_PER_BATCH "8"
+            SOLVER.IMS_PER_BATCH "${FT_IMS_PER_BATCH}"
             SOLVER.BASE_LR "${FT_LR}"
             SOLVER.STEPS "${FT_STEPS}"
             SOLVER.MAX_ITER "${FT_MAX}"
@@ -259,13 +280,32 @@ PY
             OUTPUT_DIR "${OUTPUT_DIR}"
         )
 
-        log "Training VOC setting=${SETTING} split=${SPLIT_ID} shot=${SHOT} seed=${SEED}"
-        "${PYTHON_BIN}" tools/train_net.py \
-            --dist-url auto \
-            --num-gpus "${NUM_GPUS}" \
-            --config-file "${TEMPLATE}" \
-            --resume \
-            "${COMMON_OPTS[@]}"
+        EVAL_OPTS=(
+            MODEL.WEIGHTS "${MODEL_FINAL}"
+            MODEL.ROI_HEADS.NUM_CLASSES "${NUM_CLASSES}"
+            DATASETS.TRAIN "(\"${DATASET_NAME}\",)"
+            DATASETS.TEST "(\"${TEST_DATASET}\",)"
+            SOLVER.IMS_PER_BATCH "${FT_IMS_PER_BATCH}"
+            SOLVER.BASE_LR "${FT_LR}"
+            SOLVER.STEPS "${FT_STEPS}"
+            SOLVER.MAX_ITER "${FT_MAX}"
+            SOLVER.CHECKPOINT_PERIOD "${FT_CKPT}"
+            SOLVER.WARMUP_ITERS "${FT_WARMUP}"
+            TEST.EVAL_PERIOD "${FT_EVAL}"
+            OUTPUT_DIR "${OUTPUT_DIR}"
+        )
+
+        if [[ -f "${MODEL_FINAL}" ]]; then
+            log "Reusing finished fine-tuning checkpoint ${MODEL_FINAL}"
+        else
+            log "Training VOC setting=${SETTING} split=${SPLIT_ID} shot=${SHOT} seed=${SEED}"
+            "${PYTHON_BIN}" tools/train_net.py \
+                --dist-url auto \
+                --num-gpus "${NUM_GPUS}" \
+                --config-file "${TEMPLATE}" \
+                --resume \
+                "${COMMON_OPTS[@]}"
+        fi
 
         log "Evaluating VOC setting=${SETTING} split=${SPLIT_ID} shot=${SHOT} seed=${SEED}"
         "${PYTHON_BIN}" tools/test_net.py \
@@ -274,7 +314,7 @@ PY
             --config-file "${TEMPLATE}" \
             --resume \
             --eval-only \
-            "${COMMON_OPTS[@]}"
+            "${EVAL_OPTS[@]}"
     done
 done
 
